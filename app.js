@@ -104,6 +104,7 @@ function route() {
   else renderWeek();
   updateMuallim(p === "faith");
   updatePet(p === "tasks");
+  updateCoach(p === "workout");
 }
 addEventListener("hashchange", () => {
   route();
@@ -313,6 +314,159 @@ document.addEventListener("visibilitychange", () => {
   if (!pet.on) return;
   if (document.hidden) petStop();
   else updatePet(true);
+});
+
+/* ---------- Workout page coach ---------- */
+const COACH_LINES = [
+  "Let's go, champ! The first set is the hardest one.",
+  "You don't have to be strong to start. Start to get strong.",
+  "One more rep! Your body is stronger than your mind thinks.",
+  "Consistency beats motivation. Show up, even on the off days.",
+  "Drink water, and warm up well before lifting heavy.",
+  "Rest is part of training. Sleep well.",
+  "Good form matters more than heavy weight.",
+  "A little better than yesterday is enough.",
+];
+/* Guided tour: [element to highlight, what the coach says] */
+const COACH_STEPS = [
+  ["#weekStrip", "Pick a day here. Each day has its own workouts."],
+  ["#woName", "Type your workout: chest, running, yoga, anything."],
+  ["#woMin", "Add the minutes here (optional)."],
+  ["#woNote", "Notes go here: sets, reps or distance."],
+  ["#woForm button", "Press Add workout to save it to this day."],
+  ["#woList", "This is your list. Tick the circle when done, or ✕ to delete."],
+  ["#woRing", "This ring shows how much of today's workout you've done."],
+  ["#woMinTotal", "And this is your total minutes trained. Let's go!"],
+];
+const coach = { on: false, step: -1, timers: [], last: -1 };
+const coachReduced = matchMedia("(prefers-reduced-motion: reduce)");
+const coachSmall = matchMedia("(max-width: 820px)");
+function coachLater(fn, ms) {
+  coach.timers.push(setTimeout(fn, ms));
+}
+function coachClear() {
+  coach.timers.forEach(clearTimeout);
+  coach.timers = [];
+  $("#coachMove")?.classList.remove("nod");
+}
+/* One small, gentle bounce when he has something to say */
+function coachNod() {
+  const m = $("#coachMove");
+  if (coachReduced.matches) return;
+  m.classList.remove("nod");
+  void m.offsetWidth;
+  m.classList.add("nod");
+}
+function coachSay(text, stay) {
+  $("#coachText").textContent = text;
+  $("#coach").classList.add("talking");
+  clearTimeout(coach.hide);
+  if (!stay)
+    coach.hide = setTimeout(
+      () => $("#coach").classList.remove("talking"),
+      coachSmall.matches ? 5500 : 8000,
+    );
+}
+function coachLine() {
+  let i;
+  do {
+    i = Math.floor(Math.random() * COACH_LINES.length);
+  } while (i === coach.last);
+  coach.last = i;
+  return COACH_LINES[i];
+}
+function coachIdle() {
+  coachLater(() => {
+    // On phones he only talks on tap, so he doesn't keep covering the page.
+    if (coach.step < 0 && !document.hidden && !coachSmall.matches)
+      coachSay(coachLine());
+    coachIdle();
+  }, 20000);
+}
+function coachUnmark() {
+  document
+    .querySelectorAll(".coach-focus")
+    .forEach((e) => e.classList.remove("coach-focus"));
+}
+function coachEndTour() {
+  coach.step = -1;
+  coachUnmark();
+  $("#coachTour").textContent = "Show me around";
+  $("#coachEnd").hidden = true;
+}
+function coachShowStep(i) {
+  coachUnmark();
+  if (i >= COACH_STEPS.length) {
+    coachEndTour();
+    coachNod();
+    coachSay("You're all set. Add a workout and let's start!");
+    return;
+  }
+  coach.step = i;
+  const [selector, text] = COACH_STEPS[i];
+  let el = $(selector);
+  if (selector === "#woRing") el = el.closest(".card");
+  el.classList.add("coach-focus");
+  const r = el.getBoundingClientRect();
+  scrollTo({
+    top: scrollY + r.top - (coachSmall.matches ? 24 : 110),
+    behavior: coachReduced.matches ? "auto" : "smooth",
+  });
+  coachSay(text, true);
+  $("#coachTour").textContent =
+    i === COACH_STEPS.length - 1 ? "Done" : `Next ${i + 1}/${COACH_STEPS.length}`;
+  $("#coachEnd").hidden = false;
+}
+function updateCoach(visible) {
+  const el = $("#coach");
+  if (!el) return;
+  coach.on = visible;
+  coachClear();
+  coachEndTour();
+  clearTimeout(coach.hide);
+  el.classList.remove("talking");
+  el.classList.toggle("visible", visible);
+  el.setAttribute("aria-hidden", String(!visible));
+  document.body.classList.toggle("has-coach", visible);
+  if (!visible) return;
+  coachLater(() => {
+    coachSay("Hi! I'm your coach. Want a quick tour of this page?");
+  }, 900);
+  coachIdle();
+}
+$("#coachTour")?.addEventListener("click", () => coachShowStep(coach.step + 1));
+$("#coachEnd")?.addEventListener("click", () => {
+  coachEndTour();
+  coachSay("Okay. Tap me if you need me.");
+});
+$("#coachClose")?.addEventListener("click", () => {
+  coachEndTour();
+  $("#coach").classList.remove("talking");
+});
+$("#coachBody")?.addEventListener("click", () => {
+  if (coach.step >= 0) return coachShowStep(coach.step + 1);
+  coachNod();
+  coachSay(coachLine());
+});
+/* Cheer when a workout is added or finished */
+function coachCheer(text) {
+  if (!coach.on || coach.step >= 0) return;
+  coachNod();
+  coachSay(text);
+}
+$("#woForm").addEventListener("submit", () =>
+  coachCheer("Added! Now let's get it done."),
+);
+$("#woList").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("chk") || !e.target.checked) return;
+  // wait for the list's own handler to save the tick first
+  setTimeout(() => {
+    coachCheer(
+      day().workouts.every((w) => w.done)
+        ? "All of today's workouts done! Beast mode!"
+        : "Nice work! One down, keep going.",
+    );
+  });
 });
 
 /* ---------- Calendar ---------- */

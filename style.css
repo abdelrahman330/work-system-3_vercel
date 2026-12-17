@@ -476,3 +476,38 @@ button,.day,.filebtn,select,.chk{touch-action:manipulation}
   nav a{font-size:10px}
   .card{padding:14px}
 }
+
+/* ---------- Workout page coach ---------- */
+.coach{--coach-w:80px;position:fixed;left:14px;bottom:12px;z-index:55;display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none;opacity:0;visibility:hidden;transform:translateX(-60px);transition:opacity .5s ease,transform .8s cubic-bezier(.2,.9,.25,1.2),visibility .5s}
+.coach.visible{opacity:1;visibility:visible;transform:none}
+.coach-body,.coach-body:hover,.coach-body:active{position:relative;width:var(--coach-w);padding:0;border:0;border-radius:12px;background:none;transform:none;translate:none!important;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.coach-move{display:block;transform-origin:50% 100%}
+.coach-rig{display:block;transform-origin:50% 100%;animation:coach-breathe 5s ease-in-out infinite;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5)) drop-shadow(0 0 14px rgba(255,55,95,.28))}
+.coach-rig img{display:block;width:100%;height:auto;aspect-ratio:223/560;pointer-events:none}
+.coach-shadow{position:absolute;left:8%;right:8%;bottom:-3px;height:11px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.65),transparent 72%)}
+.coach-move.nod{animation:coach-nod .6s ease-in-out}
+@keyframes coach-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.006,1.01)}}
+@keyframes coach-nod{0%,100%{transform:translateY(0)}45%{transform:translateY(-5px)}}
+.coach-bubble{position:relative;width:230px;padding:10px 13px 12px;border:1px solid rgba(255,55,95,.4);border-radius:18px;background:rgba(26,26,32,.94);box-shadow:0 10px 30px rgba(0,0,0,.45);text-align:left;opacity:0;visibility:hidden;transform:translateY(8px) scale(.94);transform-origin:40px 100%;transition:opacity .3s,transform .4s var(--spring),visibility .3s}
+.coach.talking .coach-bubble{opacity:1;visibility:visible;transform:none;pointer-events:auto}
+.coach-bubble::after{content:"";position:absolute;left:calc(var(--coach-w)/2 - 6px);bottom:-7px;width:12px;height:12px;background:#1a1a20;border-right:1px solid rgba(255,55,95,.4);border-bottom:1px solid rgba(255,55,95,.4);transform:rotate(45deg)}
+.coach-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.coach-name{color:var(--pink);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.coach-x{background:none;color:var(--mute);padding:0 6px;font-size:13px;border-radius:8px}
+.coach-bubble p{margin:4px 0 9px;font-size:13.5px;line-height:1.65}
+.coach-actions{display:flex;gap:6px}
+.coach-btn{padding:5px 12px;font-size:12px;border-radius:99px}
+.coach-btn.main,.coach-btn.main:hover{background:var(--pink);color:#fff;font-weight:600}
+.coach-focus{outline:2px solid var(--pink)!important;outline-offset:3px;box-shadow:0 0 0 7px rgba(255,55,95,.22),0 0 30px rgba(255,55,95,.45)!important}
+#woList.coach-focus,#woMinTotal.coach-focus{border-radius:14px}
+/* room to scroll the last items above the coach */
+body.has-coach main{padding-bottom:300px}
+@media(max-width:820px){
+  .coach{--coach-w:52px;left:6px;right:6px;bottom:calc(var(--nav-h) + 6px);flex-direction:row-reverse;justify-content:flex-end;align-items:flex-end;gap:10px}
+  .coach-bubble{flex:0 1 270px;min-width:0;margin-bottom:14px;padding:8px 11px 10px;transform-origin:0 80%}
+  .coach-bubble::after{left:-7px;bottom:22px;transform:rotate(135deg)}
+  .coach-bubble p{font-size:12.5px;line-height:1.6;margin:3px 0 7px}
+  .coach-btn{min-height:32px}
+  body.has-coach main{padding-bottom:calc(var(--nav-h) + 180px)}
+}
+@media(prefers-reduced-motion:reduce){.coach,.coach-bubble{transition:opacity .2s;transform:none}.coach-rig,.coach-move{animation:none!important}}

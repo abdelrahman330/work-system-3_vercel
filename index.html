@@ -280,6 +280,25 @@
     </div>
   </div>
 </aside>
+<aside id="coach" class="coach" aria-label="Your Coach" aria-hidden="true">
+  <div class="coach-bubble" id="coachBubble" lang="en">
+    <div class="coach-head">
+      <span class="coach-name">Your Coach</span>
+      <button type="button" class="coach-x" id="coachClose" aria-label="Hide message">✕</button>
+    </div>
+    <p id="coachText" aria-live="polite"></p>
+    <div class="coach-actions">
+      <button type="button" class="coach-btn main" id="coachTour">Show me around</button>
+      <button type="button" class="coach-btn" id="coachEnd" hidden>End</button>
+    </div>
+  </div>
+  <button type="button" class="coach-body" id="coachBody" aria-label="Your Coach">
+    <span class="coach-shadow"></span>
+    <span class="coach-move" id="coachMove">
+      <span class="coach-rig"><img id="coachImg" src="coach-front.webp" alt="" draggable="false"></span>
+    </span>
+  </button>
+</aside>
 <div id="celebrate" aria-hidden="true" role="dialog" aria-label="Congratulations">
   <div class="fx" id="celFx"></div>
   <div class="cel-card">
