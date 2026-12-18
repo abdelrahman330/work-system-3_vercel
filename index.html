@@ -121,17 +121,9 @@
   <!-- WORKOUT -->
   <section class="page" id="page-workout" hidden>
     <div class="grid">
-      <div class="card wide">
-        <form class="row wrap" id="woForm">
-          <input id="woName" placeholder="Workout type (e.g. Chest, Running, Yoga)" required>
-          <input id="woMin" type="number" min="0" placeholder="Minutes">
-          <input id="woNote" placeholder="Notes (sets, reps, distance)">
-          <button class="primary">Add workout</button>
-        </form>
-        <ul class="list" id="woList"></ul>
-      </div>
+      <div class="card wide" id="woRoot"></div>
       <div class="card">
-        <h3>Workout progress</h3>
+        <h3 id="woScope">Workout progress</h3>
         <div class="ring" id="woRing"><span id="woRingTxt">0%</span></div>
         <p class="muted center" id="woCount"></p>
         <p class="center big" id="woMinTotal">0 min</p>

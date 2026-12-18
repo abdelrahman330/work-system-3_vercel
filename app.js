@@ -97,11 +97,12 @@ function route() {
     goals: "Goals",
     improve: "Personal Improvement",
   }[p];
-  const g = p === "goals" || p === "improve";
+  const g = p === "goals" || p === "improve" || p === "workout";
   $("#weekStrip").hidden = $(".cal-tools").hidden = g;
   if (p === "goals") renderGoals();
   else if (p === "improve") renderImprove();
   else renderWeek();
+  if (p === "workout") renderWorkout();
   updateMuallim(p === "faith");
   updatePet(p === "tasks");
   updateCoach(p === "workout");
@@ -327,17 +328,33 @@ const COACH_LINES = [
   "Good form matters more than heavy weight.",
   "A little better than yesterday is enough.",
 ];
-/* Guided tour: [element to highlight, what the coach says] */
-const COACH_STEPS = [
-  ["#weekStrip", "Pick a day here. Each day has its own workouts."],
-  ["#woName", "Type your workout: chest, running, yoga, anything."],
-  ["#woMin", "Add the minutes here (optional)."],
-  ["#woNote", "Notes go here: sets, reps or distance."],
-  ["#woForm button", "Press Add workout to save it to this day."],
-  ["#woList", "This is your list. Tick the circle when done, or ✕ to delete."],
-  ["#woRing", "This ring shows how much of today's workout you've done."],
-  ["#woMinTotal", "And this is your total minutes trained. Let's go!"],
-];
+/* Guided tour: [element to highlight, what the coach says] (depends on the current view) */
+function coachSteps() {
+  const v = woNav.view;
+  const steps = {
+    months: [
+      ["#woYear", "Switch the year here."],
+      ["#woMonths", "Pick a month to see its 4 weeks."],
+    ],
+    weeks: [["#woWeeks", "Each month has 4 weeks. Pick one to see its days."]],
+    days: [["#woDays", "Tap a day to plan it: type, duration and exercises."]],
+    day: [
+      ["#woType", "Choose the workout type for this day: Push, Legs, Rest..."],
+      ["#woChips", "Tap the exercise types you train today."],
+      ["#woDur", "Set how long the workout lasts, in minutes."],
+      ["#woName", "Type an exercise name, like Bench press."],
+      ["#woNote", "Notes go here: sets and reps (optional)."],
+      ["#woAdd", "Press Add exercise to save it to this day."],
+      ["#woList", "This is your list. Tick the circle when done, or ✕ to delete."],
+    ],
+  }[v];
+  return [
+    ["#woRoot .wo-crumbs", "Use this path to go back to the week, month or year."],
+    ...steps,
+    ["#woRing", "This ring shows how much you've done in this view."],
+    ["#woMinTotal", "And this is your total minutes trained. Let's go!"],
+  ];
+}
 const coach = { on: false, step: -1, timers: [], last: -1 };
 const coachReduced = matchMedia("(prefers-reduced-motion: reduce)");
 const coachSmall = matchMedia("(max-width: 820px)");
@@ -396,14 +413,15 @@ function coachEndTour() {
 }
 function coachShowStep(i) {
   coachUnmark();
-  if (i >= COACH_STEPS.length) {
+  const steps = coachSteps().filter((s) => $(s[0]));
+  if (i >= steps.length) {
     coachEndTour();
     coachNod();
-    coachSay("You're all set. Add a workout and let's start!");
+    coachSay("You're all set. Plan your workout and let's start!");
     return;
   }
   coach.step = i;
-  const [selector, text] = COACH_STEPS[i];
+  const [selector, text] = steps[i];
   let el = $(selector);
   if (selector === "#woRing") el = el.closest(".card");
   el.classList.add("coach-focus");
@@ -414,7 +432,7 @@ function coachShowStep(i) {
   });
   coachSay(text, true);
   $("#coachTour").textContent =
-    i === COACH_STEPS.length - 1 ? "Done" : `Next ${i + 1}/${COACH_STEPS.length}`;
+    i === steps.length - 1 ? "Done" : `Next ${i + 1}/${steps.length}`;
   $("#coachEnd").hidden = false;
 }
 function updateCoach(visible) {
@@ -454,15 +472,15 @@ function coachCheer(text) {
   coachNod();
   coachSay(text);
 }
-$("#woForm").addEventListener("submit", () =>
+$("#woRoot").addEventListener("submit", () =>
   coachCheer("Added! Now let's get it done."),
 );
-$("#woList").addEventListener("click", (e) => {
+$("#woRoot").addEventListener("click", (e) => {
   if (!e.target.classList.contains("chk") || !e.target.checked) return;
   // wait for the list's own handler to save the tick first
   setTimeout(() => {
     coachCheer(
-      day().workouts.every((w) => w.done)
+      day(woNav.key).workouts.every((w) => w.done)
         ? "All of today's workouts done! Beast mode!"
         : "Nice work! One down, keep going.",
     );
@@ -618,53 +636,323 @@ function renderDiet() {
   $("#proTotal").textContent = +pro.toFixed(1) + " g protein";
 }
 
-/* ---------- Workout ---------- */
-$("#woForm").onsubmit = (e) => {
+/* ---------- Workout planner: Month > Week > Day ---------- */
+const WO_TYPES = [
+  "Push",
+  "Pull",
+  "Legs",
+  "Upper body",
+  "Lower body",
+  "Full body",
+  "Cardio",
+  "HIIT",
+  "Yoga / Mobility",
+  "Rest day",
+];
+const WO_MUSCLES = [
+  "Chest",
+  "Back",
+  "Shoulders",
+  "Biceps",
+  "Triceps",
+  "Legs",
+  "Glutes",
+  "Abs",
+  "Cardio",
+  "Stretching",
+];
+const WO_MONTHS = Array.from({ length: 12 }, (_, i) =>
+  new Date(2000, i, 1).toLocaleDateString("en", { month: "long" }),
+);
+const woNav = {
+  view: "months", // months > weeks > days > day
+  y: new Date().getFullYear(),
+  m: new Date().getMonth(),
+  w: 0,
+  key: null,
+};
+const woPad = (n) => String(n).padStart(2, "0");
+const woKey = (y, m, d) => `${y}-${woPad(m + 1)}-${woPad(d)}`;
+const woDim = (y, m) => new Date(y, m + 1, 0).getDate();
+/* A month always has 4 weeks: 1-7, 8-14, 15-21 and 22-end of month */
+function woWeekDays(y, m, w) {
+  const s = w * 7 + 1,
+    e = w === 3 ? woDim(y, m) : s + 6;
+  return Array.from({ length: e - s + 1 }, (_, i) => s + i);
+}
+const woMonthKeys = (y, m) =>
+  Array.from({ length: woDim(y, m) }, (_, i) => woKey(y, m, i + 1));
+const woWeekKeys = (y, m, w) => woWeekDays(y, m, w).map((d) => woKey(y, m, d));
+function woMeta(k) {
+  const m = peek(k).wo || {};
+  return { type: m.type || "", muscles: m.muscles || [], min: m.min || 0 };
+}
+function woMetaW(k) {
+  const d = day(k);
+  d.wo ||= {};
+  d.wo.type ||= "";
+  d.wo.muscles ||= [];
+  d.wo.min ||= 0;
+  return d.wo;
+}
+function woStats(keys) {
+  let total = 0,
+    done = 0,
+    days = 0,
+    mins = 0;
+  keys.forEach((k) => {
+    const v = peek(k),
+      m = woMeta(k),
+      ex = v.workouts,
+      dn = ex.filter((x) => x.done).length;
+    total += ex.length;
+    done += dn;
+    if (ex.length || m.type || m.muscles.length) days++;
+    if (ex.length) {
+      const len = m.min || ex.reduce((a, x) => a + (x.min || 0), 0);
+      mins += Math.round((len * dn) / ex.length);
+    }
+  });
+  return { total, done, days, mins, pct: pct(done, total) };
+}
+function woScopeKeys() {
+  const n = woNav;
+  if (n.view === "months")
+    return Array.from({ length: 12 }, (_, i) => woMonthKeys(n.y, i)).flat();
+  if (n.view === "weeks") return woMonthKeys(n.y, n.m);
+  if (n.view === "days") return woWeekKeys(n.y, n.m, n.w);
+  return [n.key];
+}
+function woOpen(k) {
+  const d = parse(k);
+  Object.assign(woNav, {
+    view: "day",
+    y: d.getFullYear(),
+    m: d.getMonth(),
+    w: Math.min(3, Math.floor((d.getDate() - 1) / 7)),
+    key: k,
+  });
+  sel = k;
+  if (coach.step >= 0) coachEndTour();
+  renderWorkout();
+  scrollTo(0, 0);
+}
+
+$("#woRoot").addEventListener("click", (e) => {
+  const t = e.target,
+    n = woNav;
+  if (t.classList.contains("chk")) {
+    const li = t.closest("li");
+    const w = day(n.key).workouts.find((x) => x.id == li.dataset.id);
+    if (w) {
+      w.done = t.checked;
+      save();
+      renderWorkout();
+    }
+    return;
+  }
+  const b = t.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act;
+  if (a === "chip") {
+    const m = woMetaW(n.key),
+      v = b.dataset.v;
+    m.muscles = m.muscles.includes(v)
+      ? m.muscles.filter((x) => x !== v)
+      : [...m.muscles, v];
+    const on = m.muscles.includes(v);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    save();
+    return;
+  }
+  if (a === "del") {
+    const d = day(n.key),
+      id = b.closest("li").dataset.id;
+    d.workouts = d.workouts.filter((x) => x.id != id);
+    save();
+    renderWorkout();
+    return;
+  }
+  if (a === "day") return woOpen(woKey(n.y, n.m, +b.dataset.d));
+  if (a === "dstep") {
+    const d = parse(n.key);
+    d.setDate(d.getDate() + +b.dataset.n);
+    return woOpen(iso(d));
+  }
+  if (a === "yprev" || a === "ynext") n.y += a === "ynext" ? 1 : -1;
+  else if (a === "month") {
+    n.m = +b.dataset.m;
+    n.view = "weeks";
+  } else if (a === "week") {
+    n.w = +b.dataset.w;
+    n.view = "days";
+  } else if (a === "crumb") n.view = b.dataset.to;
+  if (coach.step >= 0) coachEndTour();
+  renderWorkout();
+  scrollTo(0, 0);
+});
+$("#woRoot").addEventListener("submit", (e) => {
   e.preventDefault();
-  day().workouts.push({
+  const name = $("#woName").value.trim();
+  if (!name) return;
+  day(woNav.key).workouts.push({
     id: Date.now(),
-    name: $("#woName").value.trim(),
-    min: +$("#woMin").value || 0,
+    name,
+    min: 0,
     note: $("#woNote").value.trim(),
     done: false,
   });
-  e.target.querySelectorAll("input").forEach((i) => (i.value = ""));
   save();
-  render();
-};
-$("#woList").onclick = (e) => {
-  const li = e.target.closest("li");
-  if (!li) return;
-  const w = day().workouts.find((x) => x.id == li.dataset.id);
-  if (e.target.classList.contains("chk")) w.done = e.target.checked;
-  if (e.target.classList.contains("del"))
-    day().workouts = day().workouts.filter((x) => x !== w);
-  save();
-  render();
-};
+  renderWorkout();
+  $("#woName")?.focus();
+});
+$("#woRoot").addEventListener("change", (e) => {
+  if (e.target.id === "woType") {
+    woMetaW(woNav.key).type = e.target.value;
+    save();
+  }
+});
+$("#woRoot").addEventListener("input", (e) => {
+  if (e.target.id === "woDur") {
+    woMetaW(woNav.key).min = Math.max(0, +e.target.value || 0);
+    save();
+    woRenderSide();
+  }
+});
+
+function woRenderSide() {
+  const n = woNav,
+    s = woStats(woScopeKeys());
+  $("#woScope").textContent = {
+    months: `${n.y} progress`,
+    weeks: `${WO_MONTHS[n.m]} progress`,
+    days: `Week ${n.w + 1} progress`,
+    day: "Day progress",
+  }[n.view];
+  setRing("#woRing", "#woRingTxt", s.pct, s.pct + "%");
+  $("#woCount").textContent =
+    `${s.done} of ${s.total} exercises done` +
+    (n.view === "day"
+      ? ""
+      : ` · ${s.days} day${s.days === 1 ? "" : "s"} planned`);
+  $("#woMinTotal").textContent = s.mins + " min trained";
+}
+
 function renderWorkout() {
-  const w = day().workouts;
-  $("#woList").innerHTML = w.length
-    ? w
-        .map(
-          (x) => `<li class="item ${x.done ? "done" : ""}" data-id="${x.id}">
-    <input type="checkbox" class="chk" ${x.done ? "checked" : ""} aria-label="Done">
-    <span class="t">${esc(x.name)}${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ""}</span>
-    ${x.min ? `<span class="tag">${x.min} min</span>` : ""}
-    <button class="del" aria-label="Delete">✕</button></li>`,
-        )
-        .join("")
-    : '<li class="empty">No workout planned. Pick a day and add one above.</li>';
-  const d = w.filter((x) => x.done);
-  setRing(
-    "#woRing",
-    "#woRingTxt",
-    pct(d.length, w.length),
-    pct(d.length, w.length) + "%",
-  );
-  $("#woCount").textContent = `${d.length} of ${w.length} done`;
-  $("#woMinTotal").textContent =
-    d.reduce((a, x) => a + x.min, 0) + " min trained";
+  const root = $("#woRoot");
+  if (!root) return;
+  const n = woNav,
+    mon = WO_MONTHS[n.m],
+    now = new Date(),
+    today = iso(now);
+  const crumb = (label, to, cur) =>
+    `<button type="button" class="ghost" data-act="crumb" data-to="${to}"${cur ? ' aria-current="true"' : ""}>${label}</button>`;
+  const crumbs = [crumb(n.y, "months", n.view === "months")];
+  if (n.view !== "months") crumbs.push(crumb(mon, "weeks", n.view === "weeks"));
+  if (n.view === "days" || n.view === "day")
+    crumbs.push(crumb(`Week ${n.w + 1}`, "days", n.view === "days"));
+  if (n.view === "day")
+    crumbs.push(crumb(parse(n.key).getDate(), "day", true));
+  let body = "",
+    label = "";
+
+  if (n.view === "months") {
+    label = "Pick a month";
+    body = `<div class="row year-tools wo-year" id="woYear">
+        <button type="button" class="ghost" data-act="yprev" aria-label="Previous year">‹</button>
+        <h2 class="yr">${n.y}</h2>
+        <button type="button" class="ghost" data-act="ynext" aria-label="Next year">›</button></div>
+      <div class="wo-grid" id="woMonths">${WO_MONTHS.map((name, i) => {
+        const s = woStats(woMonthKeys(n.y, i)),
+          cur = n.y === now.getFullYear() && i === now.getMonth();
+        return `<button type="button" class="wo-card${cur ? " cur" : ""}${s.total && s.done === s.total ? " full" : ""}" data-act="month" data-m="${i}">
+          <b>${name}</b>
+          <small class="muted">${s.days ? `${s.days} day${s.days === 1 ? "" : "s"} planned` : "Nothing planned"}</small>
+          <span class="gbar"><i style="width:${s.pct}%"></i></span>
+          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : "4 weeks"}</small></button>`;
+      }).join("")}</div>`;
+  } else if (n.view === "weeks") {
+    label = `${mon} ${n.y}`;
+    body = `<div class="wo-grid wo-weeks" id="woWeeks">${[0, 1, 2, 3]
+      .map((w) => {
+        const ds = woWeekDays(n.y, n.m, w),
+          s = woStats(woWeekKeys(n.y, n.m, w)),
+          cur =
+            n.y === now.getFullYear() &&
+            n.m === now.getMonth() &&
+            ds.includes(now.getDate());
+        return `<button type="button" class="wo-card${cur ? " cur" : ""}${s.total && s.done === s.total ? " full" : ""}" data-act="week" data-w="${w}">
+          <b>Week ${w + 1}</b>
+          <small class="muted">${ds[0]}–${ds[ds.length - 1]} ${mon.slice(0, 3)} · ${s.days} day${s.days === 1 ? "" : "s"} planned</small>
+          <span class="gbar"><i style="width:${s.pct}%"></i></span>
+          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : "Nothing planned"}</small></button>`;
+      })
+      .join("")}</div>`;
+  } else if (n.view === "days") {
+    label = `${mon} ${n.y} · Week ${n.w + 1}`;
+    body = `<div class="wo-grid wo-days" id="woDays">${woWeekDays(n.y, n.m, n.w)
+      .map((d) => {
+        const k = woKey(n.y, n.m, d),
+          m = woMeta(k),
+          ex = peek(k).workouts,
+          dn = ex.filter((x) => x.done).length,
+          wd = new Date(n.y, n.m, d).toLocaleDateString("en", {
+            weekday: "short",
+          }),
+          planned = ex.length || m.type || m.muscles.length;
+        return `<button type="button" class="wo-card wo-day${k === today ? " cur" : ""}${ex.length && dn === ex.length ? " full" : ""}" data-act="day" data-d="${d}">
+          <small class="muted">${wd}</small><b>${d}</b>
+          ${m.type ? `<span class="tag">${esc(m.type)}</span>` : ""}
+          <small class="muted">${planned ? `${ex.length} exercise${ex.length === 1 ? "" : "s"}${m.min ? ` · ${m.min} min` : ""}` : "Not planned"}</small></button>`;
+      })
+      .join("")}</div>`;
+  } else {
+    const v = peek(n.key),
+      m = woMeta(n.key),
+      ex = v.workouts;
+    label = parse(n.key).toLocaleDateString("en", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    body = `<div class="wo-dayhead">
+        <button type="button" class="ghost" data-act="dstep" data-n="-1" aria-label="Previous day">‹</button>
+        <h3>${parse(n.key).toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })}</h3>
+        <button type="button" class="ghost" data-act="dstep" data-n="1" aria-label="Next day">›</button></div>
+      <div class="wo-fields">
+        <div class="wo-field"><label for="woType">Workout type for this day</label>
+          <select id="woType"><option value="">Choose a type</option>${WO_TYPES.map((x) => `<option${x === m.type ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+        <div class="wo-field"><label id="woChipsLbl">Exercise types</label>
+          <div class="wo-chips" id="woChips" role="group" aria-labelledby="woChipsLbl">${WO_MUSCLES.map((x) => `<button type="button" class="wo-chip${m.muscles.includes(x) ? " on" : ""}" data-act="chip" data-v="${x}" aria-pressed="${m.muscles.includes(x)}">${x}</button>`).join("")}</div></div>
+        <div class="wo-field"><label for="woDur">Duration (minutes)</label>
+          <input id="woDur" type="number" min="0" step="5" inputmode="numeric" placeholder="e.g. 60" value="${m.min || ""}"></div>
+      </div>
+      <h3 class="sub">Exercises</h3>
+      <form class="row wrap" id="woForm">
+        <input id="woName" placeholder="Exercise name (e.g. Bench press)" required autocomplete="off">
+        <input id="woNote" placeholder="Sets × reps (optional)" autocomplete="off">
+        <button class="primary" id="woAdd">Add exercise</button>
+      </form>
+      <ul class="list" id="woList">${
+        ex.length
+          ? ex
+              .map(
+                (x) => `<li class="item ${x.done ? "done" : ""}" data-id="${x.id}">
+        <input type="checkbox" class="chk" ${x.done ? "checked" : ""} aria-label="Done">
+        <span class="t">${esc(x.name)}${x.note ? `<br><small class="muted">${esc(x.note)}</small>` : ""}</span>
+        ${x.min ? `<span class="tag">${x.min} min</span>` : ""}
+        <button type="button" class="del" data-act="del" aria-label="Delete">✕</button></li>`,
+              )
+              .join("")
+          : '<li class="empty">No exercises yet. Type a name above and press Add.</li>'
+      }</ul>`;
+  }
+
+  root.innerHTML = `<div class="wo-crumbs" role="navigation" aria-label="Workout path">${crumbs.join('<i aria-hidden="true">›</i>')}</div>${body}`;
+  if (!$("#page-workout").hidden) $("#dateLabel").textContent = label;
+  woRenderSide();
 }
 
 /* ---------- Iman ---------- */
