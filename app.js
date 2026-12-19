@@ -334,9 +334,8 @@ function coachSteps() {
   const steps = {
     months: [
       ["#woYear", "Switch the year here."],
-      ["#woMonths", "Pick a month to see its weeks (Saturday to Friday)."],
+      ["#woMonths", "Pick a month to see all its days, from the 1st to the last."],
     ],
-    weeks: [["#woWeeks", "Weeks run from Saturday to Friday. Pick one to see its days."]],
     days: [["#woDays", "Tap a day to plan it: type, duration and exercises."]],
     day: [
       ["#woType", "Choose the workout type for this day: Push, Legs, Boxing, Rest..."],
@@ -349,7 +348,7 @@ function coachSteps() {
     ],
   }[v];
   return [
-    ["#woRoot .wo-crumbs", "Use this path to go back to the week, month or year."],
+    ["#woRoot .wo-crumbs", "Use this path to go back to the month or year."],
     ...steps,
     ["#woRing", "This ring shows how much you've done in this view."],
     ["#woMinTotal", "And this is your total minutes trained. Let's go!"],
@@ -636,7 +635,7 @@ function renderDiet() {
   $("#proTotal").textContent = +pro.toFixed(1) + " g protein";
 }
 
-/* ---------- Workout planner: Month > Week > Day ---------- */
+/* ---------- Workout planner: Month > Day ---------- */
 const WO_TYPES = [
   "Push",
   "Pull",
@@ -666,29 +665,16 @@ const WO_MONTHS = Array.from({ length: 12 }, (_, i) =>
   new Date(2000, i, 1).toLocaleDateString("en", { month: "long" }),
 );
 const woNav = {
-  view: "months", // months > weeks > days > day
+  view: "months", // months > days (whole month) > day
   y: new Date().getFullYear(),
   m: new Date().getMonth(),
-  w: 0,
   key: null,
 };
 const woPad = (n) => String(n).padStart(2, "0");
 const woKey = (y, m, d) => `${y}-${woPad(m + 1)}-${woPad(d)}`;
 const woDim = (y, m) => new Date(y, m + 1, 0).getDate();
-/* Weeks run Saturday to Friday. Days from Saturday to the 1st of the month: Sat=0 ... Fri=6 */
-const woOffset = (y, m) => (new Date(y, m, 1).getDay() + 1) % 7;
-/* Number of Sat-Fri weeks that touch this month (4 to 6) */
-const woWeekCount = (y, m) => Math.ceil((woOffset(y, m) + woDim(y, m)) / 7);
-/* Days of the month that fall inside week w (first/last weeks may be partial) */
-function woWeekDays(y, m, w) {
-  const o = woOffset(y, m),
-    s = Math.max(1, w * 7 - o + 1),
-    e = Math.min(woDim(y, m), w * 7 - o + 7);
-  return Array.from({ length: Math.max(0, e - s + 1) }, (_, i) => s + i);
-}
 const woMonthKeys = (y, m) =>
   Array.from({ length: woDim(y, m) }, (_, i) => woKey(y, m, i + 1));
-const woWeekKeys = (y, m, w) => woWeekDays(y, m, w).map((d) => woKey(y, m, d));
 function woMeta(k) {
   const m = peek(k).wo || {};
   return { type: m.type || "", muscles: m.muscles || [], min: m.min || 0 };
@@ -725,8 +711,7 @@ function woScopeKeys() {
   const n = woNav;
   if (n.view === "months")
     return Array.from({ length: 12 }, (_, i) => woMonthKeys(n.y, i)).flat();
-  if (n.view === "weeks") return woMonthKeys(n.y, n.m);
-  if (n.view === "days") return woWeekKeys(n.y, n.m, n.w);
+  if (n.view === "days") return woMonthKeys(n.y, n.m);
   return [n.key];
 }
 function woOpen(k) {
@@ -735,7 +720,6 @@ function woOpen(k) {
     view: "day",
     y: d.getFullYear(),
     m: d.getMonth(),
-    w: Math.floor((woOffset(d.getFullYear(), d.getMonth()) + d.getDate() - 1) / 7),
     key: k,
   });
   sel = k;
@@ -789,9 +773,6 @@ $("#woRoot").addEventListener("click", (e) => {
   if (a === "yprev" || a === "ynext") n.y += a === "ynext" ? 1 : -1;
   else if (a === "month") {
     n.m = +b.dataset.m;
-    n.view = "weeks";
-  } else if (a === "week") {
-    n.w = +b.dataset.w;
     n.view = "days";
   } else if (a === "crumb") n.view = b.dataset.to;
   if (coach.step >= 0) coachEndTour();
@@ -832,8 +813,7 @@ function woRenderSide() {
     s = woStats(woScopeKeys());
   $("#woScope").textContent = {
     months: `${n.y} progress`,
-    weeks: `${WO_MONTHS[n.m]} progress`,
-    days: `Week ${n.w + 1} progress`,
+    days: `${WO_MONTHS[n.m]} progress`,
     day: "Day progress",
   }[n.view];
   setRing("#woRing", "#woRingTxt", s.pct, s.pct + "%");
@@ -855,9 +835,7 @@ function renderWorkout() {
   const crumb = (label, to, cur) =>
     `<button type="button" class="ghost" data-act="crumb" data-to="${to}"${cur ? ' aria-current="true"' : ""}>${label}</button>`;
   const crumbs = [crumb(n.y, "months", n.view === "months")];
-  if (n.view !== "months") crumbs.push(crumb(mon, "weeks", n.view === "weeks"));
-  if (n.view === "days" || n.view === "day")
-    crumbs.push(crumb(`Week ${n.w + 1}`, "days", n.view === "days"));
+  if (n.view !== "months") crumbs.push(crumb(mon, "days", n.view === "days"));
   if (n.view === "day")
     crumbs.push(crumb(parse(n.key).getDate(), "day", true));
   let body = "",
@@ -876,28 +854,11 @@ function renderWorkout() {
           <b>${name}</b>
           <small class="muted">${s.days ? `${s.days} day${s.days === 1 ? "" : "s"} planned` : "Nothing planned"}</small>
           <span class="gbar"><i style="width:${s.pct}%"></i></span>
-          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : `${woWeekCount(n.y, i)} weeks`}</small></button>`;
+          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : `${woDim(n.y, i)} days`}</small></button>`;
       }).join("")}</div>`;
-  } else if (n.view === "weeks") {
-    label = `${mon} ${n.y}`;
-    body = `<div class="wo-grid wo-weeks" id="woWeeks">${Array.from({ length: woWeekCount(n.y, n.m) }, (_, i) => i)
-      .map((w) => {
-        const ds = woWeekDays(n.y, n.m, w),
-          s = woStats(woWeekKeys(n.y, n.m, w)),
-          cur =
-            n.y === now.getFullYear() &&
-            n.m === now.getMonth() &&
-            ds.includes(now.getDate());
-        return `<button type="button" class="wo-card${cur ? " cur" : ""}${s.total && s.done === s.total ? " full" : ""}" data-act="week" data-w="${w}">
-          <b>Week ${w + 1}</b>
-          <small class="muted">${ds[0]}–${ds[ds.length - 1]} ${mon.slice(0, 3)} · ${s.days} day${s.days === 1 ? "" : "s"} planned</small>
-          <span class="gbar"><i style="width:${s.pct}%"></i></span>
-          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : "Nothing planned"}</small></button>`;
-      })
-      .join("")}</div>`;
   } else if (n.view === "days") {
-    label = `${mon} ${n.y} · Week ${n.w + 1}`;
-    body = `<div class="wo-grid wo-days" id="woDays">${woWeekDays(n.y, n.m, n.w)
+    label = `${mon} ${n.y}`;
+    body = `<div class="wo-grid wo-days" id="woDays">${Array.from({ length: woDim(n.y, n.m) }, (_, i) => i + 1)
       .map((d) => {
         const k = woKey(n.y, n.m, d),
           m = woMeta(k),
