@@ -334,12 +334,12 @@ function coachSteps() {
   const steps = {
     months: [
       ["#woYear", "Switch the year here."],
-      ["#woMonths", "Pick a month to see its 4 weeks."],
+      ["#woMonths", "Pick a month to see its weeks (Saturday to Friday)."],
     ],
-    weeks: [["#woWeeks", "Each month has 4 weeks. Pick one to see its days."]],
+    weeks: [["#woWeeks", "Weeks run from Saturday to Friday. Pick one to see its days."]],
     days: [["#woDays", "Tap a day to plan it: type, duration and exercises."]],
     day: [
-      ["#woType", "Choose the workout type for this day: Push, Legs, Rest..."],
+      ["#woType", "Choose the workout type for this day: Push, Legs, Boxing, Rest..."],
       ["#woChips", "Tap the exercise types you train today."],
       ["#woDur", "Set how long the workout lasts, in minutes."],
       ["#woName", "Type an exercise name, like Bench press."],
@@ -646,6 +646,7 @@ const WO_TYPES = [
   "Full body",
   "Cardio",
   "HIIT",
+  "Boxing",
   "Yoga / Mobility",
   "Rest day",
 ];
@@ -674,11 +675,16 @@ const woNav = {
 const woPad = (n) => String(n).padStart(2, "0");
 const woKey = (y, m, d) => `${y}-${woPad(m + 1)}-${woPad(d)}`;
 const woDim = (y, m) => new Date(y, m + 1, 0).getDate();
-/* A month always has 4 weeks: 1-7, 8-14, 15-21 and 22-end of month */
+/* Weeks run Saturday to Friday. Days from Saturday to the 1st of the month: Sat=0 ... Fri=6 */
+const woOffset = (y, m) => (new Date(y, m, 1).getDay() + 1) % 7;
+/* Number of Sat-Fri weeks that touch this month (4 to 6) */
+const woWeekCount = (y, m) => Math.ceil((woOffset(y, m) + woDim(y, m)) / 7);
+/* Days of the month that fall inside week w (first/last weeks may be partial) */
 function woWeekDays(y, m, w) {
-  const s = w * 7 + 1,
-    e = w === 3 ? woDim(y, m) : s + 6;
-  return Array.from({ length: e - s + 1 }, (_, i) => s + i);
+  const o = woOffset(y, m),
+    s = Math.max(1, w * 7 - o + 1),
+    e = Math.min(woDim(y, m), w * 7 - o + 7);
+  return Array.from({ length: Math.max(0, e - s + 1) }, (_, i) => s + i);
 }
 const woMonthKeys = (y, m) =>
   Array.from({ length: woDim(y, m) }, (_, i) => woKey(y, m, i + 1));
@@ -729,7 +735,7 @@ function woOpen(k) {
     view: "day",
     y: d.getFullYear(),
     m: d.getMonth(),
-    w: Math.min(3, Math.floor((d.getDate() - 1) / 7)),
+    w: Math.floor((woOffset(d.getFullYear(), d.getMonth()) + d.getDate() - 1) / 7),
     key: k,
   });
   sel = k;
@@ -870,11 +876,11 @@ function renderWorkout() {
           <b>${name}</b>
           <small class="muted">${s.days ? `${s.days} day${s.days === 1 ? "" : "s"} planned` : "Nothing planned"}</small>
           <span class="gbar"><i style="width:${s.pct}%"></i></span>
-          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : "4 weeks"}</small></button>`;
+          <small class="muted">${s.total ? `${s.done}/${s.total} exercises` : `${woWeekCount(n.y, i)} weeks`}</small></button>`;
       }).join("")}</div>`;
   } else if (n.view === "weeks") {
     label = `${mon} ${n.y}`;
-    body = `<div class="wo-grid wo-weeks" id="woWeeks">${[0, 1, 2, 3]
+    body = `<div class="wo-grid wo-weeks" id="woWeeks">${Array.from({ length: woWeekCount(n.y, n.m) }, (_, i) => i)
       .map((w) => {
         const ds = woWeekDays(n.y, n.m, w),
           s = woStats(woWeekKeys(n.y, n.m, w)),
