@@ -16,6 +16,7 @@ let db = load();
 db.goals ||= [];
 db.flaws ||= [];
 db.charImgs ||= {};
+db.challenge ||= null;
 let sel = iso(new Date());
 let times = null;
 
@@ -78,7 +79,7 @@ const setRing = (id, txtId, p, txt) => {
 
 /* ---------- Navigation ---------- */
 function route() {
-  const p = ["tasks", "diet", "workout", "faith", "goals", "improve"].includes(
+  const p = ["tasks", "diet", "workout", "faith", "goals", "improve", "challenge"].includes(
     location.hash.slice(1),
   )
     ? location.hash.slice(1)
@@ -96,11 +97,14 @@ function route() {
     faith: "Faith",
     goals: "Goals",
     improve: "Personal Improvement",
+    challenge: "90 Days Challenge",
   }[p];
-  const g = p === "goals" || p === "improve" || p === "workout";
+  const g =
+    p === "goals" || p === "improve" || p === "workout" || p === "challenge";
   $("#weekStrip").hidden = $(".cal-tools").hidden = g;
   if (p === "goals") renderGoals();
   else if (p === "improve") renderImprove();
+  else if (p === "challenge") renderChallenge();
   else renderWeek();
   if (p === "workout") renderWorkout();
   updateMuallim(p === "faith");
@@ -1539,6 +1543,404 @@ function renderImprove() {
       : "";
 }
 
+/* ---------- 90 Days Challenge ---------- */
+const CH_DAYS = 90;
+const chNav = { day: null };
+const chPlus = (k, n) => addDur(k, n, "days");
+const chKey = (n) => chPlus(db.challenge.start, n - 1);
+function chInfo(n) {
+  const c = db.challenge,
+    k = chKey(n),
+    v = peek(k),
+    p = {};
+  p.tasks = {
+    label: "Tasks",
+    done: v.tasks.filter((t) => t.done).length,
+    total: v.tasks.length,
+  };
+  p.tasks.ok = p.tasks.total > 0 && p.tasks.done === p.tasks.total;
+  const fd =
+    PRAYERS.filter((x) => v.prayers.includes(x)).length +
+    DEEDS.filter((x) => v.deeds.includes(x)).length;
+  const ft = PRAYERS.length + DEEDS.length;
+  p.faith = { label: "Faith", done: fd, total: ft, ok: fd === ft };
+  const rest = woMeta(k).type === "Rest day";
+  p.wo = {
+    label: "Workout",
+    done: v.workouts.filter((w) => w.done).length,
+    total: v.workouts.length,
+    rest,
+  };
+  p.wo.ok = p.wo.total ? p.wo.done === p.wo.total : rest;
+  if (n === 1)
+    p.start = {
+      label: "Starting point",
+      ok: !!(c.startWeight && c.startHeight && c.learn.length),
+    };
+  if (n === CH_DAYS)
+    p.end = { label: "Final review", ok: !!(c.endWeight && c.endHeight) };
+  const list = Object.values(p);
+  return {
+    n,
+    k,
+    p,
+    ok: list.every((x) => x.ok),
+    okCount: list.filter((x) => x.ok).length,
+    count: list.length,
+  };
+}
+function chStatus(i) {
+  const t = iso(new Date());
+  return i.ok ? "done" : i.k === t ? "today" : i.k < t ? "missed" : "future";
+}
+function chSummary() {
+  const c = db.challenge,
+    cur = dayDiff(c.start, iso(new Date())) + 1,
+    st = [];
+  let done = 0;
+  for (let n = 1; n <= CH_DAYS; n++) {
+    st[n] = chStatus(chInfo(n));
+    if (st[n] === "done") done++;
+  }
+  let n = Math.min(cur, CH_DAYS),
+    streak = 0;
+  if (n >= 1) {
+    if (st[n] !== "done" && cur <= CH_DAYS) n--;
+    while (n >= 1 && st[n] === "done") {
+      streak++;
+      n--;
+    }
+  }
+  return { cur, done, streak, st, left: Math.max(0, CH_DAYS - Math.max(cur, 0)) };
+}
+function chLabel() {
+  const c = db.challenge;
+  if (!c) return "Build the habit in 90 days";
+  if (chNav.day) return `Day ${chNav.day} of ${CH_DAYS}`;
+  const cur = dayDiff(c.start, iso(new Date())) + 1;
+  if (cur < 1) return `Starts in ${1 - cur} day${1 - cur > 1 ? "s" : ""}`;
+  return cur > CH_DAYS ? "Challenge period ended" : `Day ${cur} of ${CH_DAYS}`;
+}
+function chDelta(a, b, u) {
+  if (!a || !b) return "";
+  const d = +(b - a).toFixed(1);
+  return `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)} ${u}`;
+}
+function chDeltaHTML() {
+  const c = db.challenge,
+    w = chDelta(c.startWeight, c.endWeight, "kg"),
+    h = chDelta(c.startHeight, c.endHeight, "cm");
+  if (!w && !h) return "";
+  return `<p class="ch-delta">${w ? `Weight change: <b>${w}</b>` : ""}${w && h ? " · " : ""}${h ? `Height change: <b>${h}</b>` : ""}</p>`;
+}
+function chStatusHTML(i) {
+  const p = i.p,
+    chip = (x, extra = "") =>
+      `<span class="ch-chip ${x.ok ? "ok" : ""}">${x.ok ? "✓ " : ""}${x.label}${extra}</span>`;
+  return (
+    (i.ok
+      ? `<p class="ch-banner">Day ${i.n} complete. Well done.${i.n === CH_DAYS ? ' <button type="button" class="ghost" data-act="back" style="margin-left:8px">See my results</button>' : ""}</p>`
+      : "") +
+    `<div class="ch-chips">` +
+    chip(p.tasks, p.tasks.total ? ` ${p.tasks.done}/${p.tasks.total}` : "") +
+    chip(p.faith, ` ${p.faith.done}/${p.faith.total}`) +
+    chip(
+      p.wo,
+      p.wo.total ? ` ${p.wo.done}/${p.wo.total}` : p.wo.rest ? " · Rest day" : "",
+    ) +
+    (p.start ? chip(p.start) : "") +
+    (p.end ? chip(p.end) : "") +
+    `</div>`
+  );
+}
+function chRefreshDay() {
+  const n = chNav.day;
+  if (!n || !db.challenge) return;
+  const i = chInfo(n);
+  $("#chStatus").innerHTML = chStatusHTML(i);
+  setRing("#chRing", "#chRingTxt", pct(i.okCount, i.count), `${i.okCount}/${i.count}`);
+  $("#chRingCount").textContent = `${i.okCount} of ${i.count} requirements done`;
+  const dl = $("#chDelta");
+  if (dl) dl.innerHTML = chDeltaHTML();
+}
+const chChecks = (names, have, kind) =>
+  names
+    .map(
+      (n) => `<li class="item ${have.includes(n) ? "done" : ""}" data-kind="${kind}" data-n="${n}">
+    <input type="checkbox" class="chk" ${have.includes(n) ? "checked" : ""} aria-label="${n}"><span class="t">${n}</span></li>`,
+    )
+    .join("");
+
+function chFinished(s) {
+  return chInfo(CH_DAYS).ok || s.cur > CH_DAYS;
+}
+function chResultsHTML(s) {
+  const c = db.challenge,
+    L = c.learn,
+    ld = L.filter((x) => x.done).length,
+    all = s.done === CH_DAYS,
+    w = chDelta(c.startWeight, c.endWeight, "kg"),
+    h = chDelta(c.startHeight, c.endHeight, "cm"),
+    pct90 = pct(s.done, CH_DAYS);
+  const head = all ? "90 days. 90 wins." : `${s.done} of ${CH_DAYS} days completed`;
+  const msg = [
+    all
+      ? "You showed up every single day and finished what you started. That kind of discipline is rare, and it is yours now."
+      : pct90 >= 80
+        ? "That is real consistency. Most people never get this far, and you did it day after day."
+        : "You stayed in the game for all 90 days. Every day you showed up counted, and now you know what you are capable of.",
+  ];
+  if (w) msg.push(`Your weight went from ${c.startWeight} kg to ${c.endWeight} kg (${w}).`);
+  if (L.length) msg.push(`You learned ${ld} of the ${L.length} things you set out to learn.`);
+  msg.push(all ? "Be proud of this. Then set the next goal." : "Take this energy into the next round and push it even further.");
+  const ar = all
+    ? "ما شاء الله! تسعون يومًا من الالتزام، وهذا إنجاز يستحق الفخر."
+    : "كل يوم التزمت فيه كان خطوة للأمام. ابدأ الجولة القادمة أقوى.";
+  const chip = (a, b) => `<span class="ch-chip ok">${a}: ${b}</span>`;
+  return `<div class="card ch-full hero-goal ch-results">
+    <span class="pill">★ Challenge finished</span>
+    <h2 class="gtitle">${head}</h2>
+    <div class="ch-chips" style="justify-content:center;margin-top:18px">${chip("Days done", `${s.done}/${CH_DAYS}`)}${w ? chip("Weight", w) : ""}${h ? chip("Height", h) : ""}${L.length ? chip("Learned", `${ld}/${L.length}`) : ""}</div>
+    <p class="ch-msg">${msg.join(" ")}</p>
+    <p class="ch-msg" dir="rtl" lang="ar">${ar}</p></div>`;
+}
+function chIntro() {
+  return `<div class="grid"><div class="card ch-full hero-goal">
+    <span class="pill">90 Days Challenge</span>
+    <h2 class="gtitle">Build the habit in 90 days</h2>
+    <p class="muted">A day is complete when you finish that day's tasks, prayers and worship, and workouts from your own Tasks, Faith and Workout pages. On Day 1 you write your weight, height and what you want to learn. On Day 90 you tick what you learned and add your weight and height again.</p>
+    <div class="row wrap" style="margin:18px 0 0">
+      <label class="opt" for="chStartDate">Choose your start date to see all 90 days</label>
+      <input id="chStartDate" type="date">
+    </div></div></div>`;
+}
+
+function chOverview() {
+  const c = db.challenge,
+    s = chSummary(),
+    L = c.learn,
+    ld = L.filter((x) => x.done).length;
+  const word = { done: "completed", missed: "not completed", today: "today", future: "upcoming" };
+  const tiles = Array.from({ length: CH_DAYS }, (_, i) => {
+    const n = i + 1,
+      d = parse(chPlus(c.start, i)),
+      st = s.st[n],
+      mark = n === 1 || n === CH_DAYS,
+      top = n === 1 ? "Start" : n === CH_DAYS ? "Finish" : d.toLocaleDateString("en", { weekday: "short" });
+    return `<button type="button" class="ch-tile ${st}${mark ? " mark" : ""}" data-act="open" data-n="${n}" aria-label="Day ${n}, ${word[st]}">${st === "done" ? '<i class="ch-ck">✓</i>' : ""}<small>${top}</small><b>${n}</b><small>${d.toLocaleDateString("en", { month: "short", day: "numeric" })}</small></button>`;
+  }).join("");
+  const row = (a, b) => `<div class="ch-stat"><span class="muted">${a}</span><b>${b}</b></div>`;
+  const meas = (a, b, u) => `${a ? a + " " + u : "—"} → ${b ? b + " " + u : "—"}`;
+  return `<div class="grid">${chFinished(s) ? chResultsHTML(s) : ""}
+    <div class="card">
+      <div class="ch-head"><h3>Your 90 days</h3>
+        <div class="ch-legend"><span class="done"><i></i>Done</span><span class="today"><i></i>Today</span><span class="missed"><i></i>Missed</span></div></div>
+      <div class="ch-grid" id="chGrid">${tiles}</div>
+      <div class="row end"><button type="button" class="ghost" data-act="today">Open today</button></div>
+    </div>
+    <div class="card">
+      <h3>Challenge progress</h3>
+      <div class="ring" id="chRing"><span id="chRingTxt">0%</span></div>
+      <p class="muted center">${s.done} of ${CH_DAYS} days completed</p>
+      ${row("Current day", s.cur < 1 ? "Not started" : s.cur > CH_DAYS ? "Finished" : s.cur)}
+      ${row("Current streak", s.streak + (s.streak === 1 ? " day" : " days"))}
+      ${row("Days left", s.left)}
+      <div class="ch-stat"><label class="muted" for="chStartDate">Start date</label><input id="chStartDate" class="gdue" type="date" value="${c.start}"></div>
+      <div class="row end"><button type="button" class="ghost" data-act="reset">Reset challenge</button></div>
+    </div>
+    <div class="card">
+      <h3>What I will learn</h3>
+      <ul class="list">${
+        L.length
+          ? L.map((x) => `<li class="item ${x.done ? "done" : ""}"><span class="ch-dot ${x.done ? "on" : ""}">${x.done ? "✓" : ""}</span><span class="t">${esc(x.text)}</span></li>`).join("")
+          : '<li class="empty">Add what you want to learn on Day 1.</li>'
+      }</ul>
+      <p class="muted small">${L.length ? `${ld} of ${L.length} learned. ` : ""}Add them on Day 1 and tick them on Day 90.</p>
+    </div>
+    <div class="card">
+      <h3>Body</h3>
+      ${row("Weight", meas(c.startWeight, c.endWeight, "kg"))}
+      ${row("Height", meas(c.startHeight, c.endHeight, "cm"))}
+      ${chDeltaHTML()}
+    </div></div>`;
+}
+
+function chDayView(n) {
+  const c = db.challenge,
+    i = chInfo(n),
+    k = i.k,
+    v = peek(k),
+    d = parse(k),
+    cats = ["Work", "Study", "Health", "Personal"];
+  let h = `<div class="grid"><div class="card">
+    <div class="wo-crumbs"><button type="button" class="ghost" data-act="back">‹ All days</button></div>
+    <div class="wo-dayhead">
+      <button type="button" class="ghost" data-act="dstep" data-n="-1" aria-label="Previous day" ${n === 1 ? "disabled" : ""}>‹</button>
+      <h3>Day ${n} of ${CH_DAYS}<br><small class="muted">${d.toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</small></h3>
+      <button type="button" class="ghost" data-act="dstep" data-n="1" aria-label="Next day" ${n === CH_DAYS ? "disabled" : ""}>›</button></div>
+    <div id="chStatus"></div>`;
+
+  if (n === 1)
+    h += `<div class="ch-sec"><h3 class="sub">Starting point</h3>
+      <div class="wo-fields ch-meas">
+        <div class="wo-field"><label for="chSW">Current weight (kg)</label><input id="chSW" type="number" min="0" step="0.1" inputmode="decimal" placeholder="e.g. 82.5" value="${c.startWeight || ""}"></div>
+        <div class="wo-field"><label for="chSH">Height (cm)</label><input id="chSH" type="number" min="0" step="0.1" inputmode="decimal" placeholder="e.g. 175" value="${c.startHeight || ""}"></div>
+      </div>
+      <h3 class="sub">What I want to learn</h3>
+      <form class="row wrap" data-form="learn"><input name="txt" placeholder="Add something to learn (as a task)" required autocomplete="off"><button class="primary">Add</button></form>
+      <ul class="list">${
+        c.learn.length
+          ? c.learn.map((x) => `<li class="item" data-kind="learn" data-id="${x.id}"><span class="ch-dot"></span><span class="t">${esc(x.text)}</span><button type="button" class="del" data-act="del" aria-label="Delete">✕</button></li>`).join("")
+          : '<li class="empty">Write each thing you want to learn as a task.</li>'
+      }</ul></div>`;
+
+  h += `<div class="ch-sec"><p class="muted small" style="margin-top:0">This day is counted automatically from your Tasks, Faith and Workout pages for ${d.toLocaleDateString("en", { month: "short", day: "numeric" })}.</p>
+    <div class="row wrap" style="margin:0">
+      <button type="button" class="ghost ch-open" data-act="goto" data-to="tasks">Open Tasks</button>
+      <button type="button" class="ghost ch-open" data-act="goto" data-to="faith">Open Faith</button>
+      <button type="button" class="ghost ch-open" data-act="goto" data-to="workout">Open Workout</button>
+    </div></div>`;
+
+  if (n === CH_DAYS)
+    h += `<div class="ch-sec"><h3 class="sub">Final review</h3>
+      <p class="muted small" style="margin-top:0">Tick what you learned, then write your weight and height.</p>
+      <ul class="list">${
+        c.learn.length
+          ? c.learn.map((x) => `<li class="item ${x.done ? "done" : ""}" data-kind="learn" data-id="${x.id}"><input type="checkbox" class="chk" ${x.done ? "checked" : ""} aria-label="Learned"><span class="t">${esc(x.text)}</span></li>`).join("")
+          : '<li class="empty">No learning tasks were added on Day 1.</li>'
+      }</ul>
+      <div class="wo-fields ch-meas" style="margin-top:18px">
+        <div class="wo-field"><label for="chEW">Weight now (kg)</label><input id="chEW" type="number" min="0" step="0.1" inputmode="decimal" placeholder="e.g. 78" value="${c.endWeight || ""}"></div>
+        <div class="wo-field"><label for="chEH">Height now (cm)</label><input id="chEH" type="number" min="0" step="0.1" inputmode="decimal" placeholder="e.g. 175" value="${c.endHeight || ""}"></div>
+      </div>
+      <div id="chDelta"></div></div>`;
+
+  return (
+    h +
+    `</div><div class="card"><h3>Day ${n} progress</h3>
+      <div class="ring" id="chRing"><span id="chRingTxt">0/0</span></div>
+      <p class="muted center" id="chRingCount"></p></div></div>`
+  );
+}
+
+function renderChallenge() {
+  const root = $("#chRoot");
+  if (!root) return;
+  const c = db.challenge;
+  if (!c) {
+    chNav.day = null;
+    root.innerHTML = chIntro();
+  } else if (chNav.day) {
+    root.innerHTML = chDayView(chNav.day);
+    chRefreshDay();
+  } else {
+    root.innerHTML = chOverview();
+    const s = chSummary();
+    setRing("#chRing", "#chRingTxt", pct(s.done, CH_DAYS), pct(s.done, CH_DAYS) + "%");
+  }
+  if (location.hash === "#challenge") $("#dateLabel").textContent = chLabel();
+}
+function chToggle(el) {
+  const li = el.closest("li"),
+    c = db.challenge,
+    n = chNav.day,
+    k = chKey(n),
+    kind = li.dataset.kind,
+    before = chInfo(n).ok;
+  if (kind === "task") day(k).tasks.find((x) => x.id == li.dataset.id).done = el.checked;
+  else if (kind === "wo") day(k).workouts.find((x) => x.id == li.dataset.id).done = el.checked;
+  else if (kind === "learn") c.learn.find((x) => x.id == li.dataset.id).done = el.checked;
+  else {
+    const key = kind === "prayer" ? "prayers" : "deeds",
+      a = day(k)[key],
+      v = li.dataset.n;
+    day(k)[key] = el.checked ? [...a, v] : a.filter((x) => x !== v);
+  }
+  save();
+  renderChallenge();
+  if (!before && chInfo(n).ok)
+    toast(n === CH_DAYS ? "90 days complete. Legend." : `Day ${n} complete. Keep the streak going.`);
+}
+$("#chRoot").addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.classList.contains("chk")) return chToggle(t);
+  const b = t.closest("[data-act]");
+  if (!b) return;
+  const a = b.dataset.act,
+    c = db.challenge;
+  let nav = true;
+  if (a === "open") chNav.day = +b.dataset.n;
+  else if (a === "back") chNav.day = null;
+  else if (a === "today")
+    chNav.day = Math.min(CH_DAYS, Math.max(1, dayDiff(c.start, iso(new Date())) + 1));
+  else if (a === "dstep")
+    chNav.day = Math.min(CH_DAYS, Math.max(1, chNav.day + +b.dataset.n));
+  else {
+    nav = false;
+    if (a === "reset") {
+      if (!confirm("Reset the challenge? Your tasks, prayers and workouts are kept. Only the challenge setup is cleared.")) return;
+      db.challenge = null;
+      chNav.day = null;
+    } else if (a === "goto") {
+      const k = chKey(chNav.day),
+        to = b.dataset.to;
+      if (to === "workout") woOpen(k);
+      else go(k);
+      location.hash = "#" + to;
+      return;
+    } else if (a === "del") {
+      const li = b.closest("li");
+      c.learn = c.learn.filter((x) => x.id != li.dataset.id);
+    } else return;
+    save();
+  }
+  renderChallenge();
+  if (nav) scrollTo(0, 0);
+});
+$("#chRoot").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target,
+    type = f.dataset.form,
+    txt = (f.elements.txt?.value || "").trim();
+  if (!txt) return;
+  if (type === "learn") db.challenge.learn.push({ id: Date.now(), text: txt, done: false });
+  save();
+  renderChallenge();
+  $(`#chRoot [data-form="${type}"] input[name=txt]`)?.focus();
+});
+$("#chRoot").addEventListener("change", (e) => {
+  const id = e.target.id;
+  let c = db.challenge;
+  if (!c && id === "chStartDate") {
+    if (!e.target.value) return;
+    db.challenge = {
+      start: e.target.value,
+      startWeight: null,
+      startHeight: null,
+      endWeight: null,
+      endHeight: null,
+      learn: [],
+    };
+    chNav.day = null;
+    save();
+    renderChallenge();
+    toast("Challenge started. Open Day 1 to add your weight, height and goals.");
+    return;
+  }
+  if (!c) return;
+  if (id === "chStartDate") {
+    if (!e.target.value) return;
+    c.start = e.target.value;
+    save();
+    return renderChallenge();
+  }
+  const map = { chSW: "startWeight", chSH: "startHeight", chEW: "endWeight", chEH: "endHeight" };
+  if (!map[id]) return;
+  c[map[id]] = Math.max(0, +e.target.value) || null;
+  save();
+  chRefreshDay();
+});
+
 function render() {
   renderWeek();
   renderTasks();
@@ -1548,6 +1950,7 @@ function render() {
   renderBars();
   renderGoals();
   renderImprove();
+  renderChallenge();
 }
 route();
 render();
